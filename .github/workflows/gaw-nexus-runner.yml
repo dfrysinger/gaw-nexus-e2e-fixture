@@ -1,0 +1,54 @@
+name: GAW Nexus Runner (E2E fixture)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_tag:
+        description: Correlation tag from the Nexus client
+        required: true
+      executor:
+        description: sdk or mock
+        required: false
+        default: mock
+      gaw_ref:
+        description: GAW engine ref (echoed only)
+        required: false
+      ows_body_b64:
+        description: Base64 of the OWS body
+        required: true
+      policy_b64:
+        description: Base64 of the resolved policy JSON
+        required: false
+      enterprise_policy_b64:
+        description: Base64 of the enterprise policy JSON
+        required: false
+
+run-name: gaw-nexus ${{ inputs.run_tag }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build the governed gaw-run artifact
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          # Decode the exact OWS body bytes and hash them (no added newline).
+          printf '%s' "${{ inputs.ows_body_b64 }}" | base64 -d > out/ows_body.bin
+          SHA=$(sha256sum out/ows_body.bin | cut -d' ' -f1)
+          RID=${{ github.run_id }}
+          printf '0' > out/rc.txt
+          cat > out/manifest.json <<JSON
+          {"run_tag":"${{ inputs.run_tag }}","ows_body_sha256":"${SHA}","run_id":${RID},"entrypoint_rc":0}
+          JSON
+          cat > out/contract.json <<'JSON'
+          {"meta":{"in_run":true},"ok":true,"error":null}
+          JSON
+          rm -f out/ows_body.bin
+          echo "manifest:"; cat out/manifest.json
+      - name: Upload gaw-run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gaw-run
+          path: out/
+          if-no-files-found: error
